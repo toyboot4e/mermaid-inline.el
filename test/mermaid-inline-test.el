@@ -1,0 +1,110 @@
+;;; mermaid-inline-test.el --- Tests of mermaid-inline -*- lexical-binding: t -*-
+
+;;; Code:
+
+(require 'ert)
+(require 'mermaid-inline)
+
+(defconst mermaid-inline-test--text
+  "intro\n\n```mermaid\ngraph LR\n  A --> B\n```\n\nbetween\n\n```mermaid\ngraph LR\n  C --> D\n```\n\nend\n")
+
+(defmacro mermaid-inline-test--with (&rest body)
+  "Run BODY in a buffer of two blocks with `mermaid-inline-mode', whose images render at once as overlays."
+  (declare (indent 0))
+  `(cl-letf (((symbol-function 'mermaid-inline-render) (lambda (_code callback) (funcall callback "/image.png"))))
+     (let ((mermaid-inline-show-function
+            (lambda (beg end _png)
+              (let ((ov (make-overlay beg end)))
+                (overlay-put ov 'display "[image]")
+                (list ov)))))
+       (with-temp-buffer
+         (insert mermaid-inline-test--text)
+         (goto-char (point-max))
+         (mermaid-inline-mode 1)
+         ,@body))))
+
+(defun mermaid-inline-test--images ()
+  (length (mermaid-inline--overlays (point-min) (point-max))))
+
+(defun mermaid-inline-test--command (fn)
+  "Call FN as a command would, then run the commands' hook."
+  (funcall fn)
+  (run-hooks 'post-command-hook))
+
+(defun mermaid-inline-test--to-fence (n)
+  "Go to the start of the opening fence of the Nth block."
+  (goto-char (point-min))
+  (search-forward "```mermaid" nil nil n)
+  (beginning-of-line))
+
+(ert-deftest mermaid-inline-test-shows-each-block ()
+  (mermaid-inline-test--with
+    (should (= (mermaid-inline-test--images) 2))))
+
+(ert-deftest mermaid-inline-test-reveals-only-the-block-at-point ()
+  (mermaid-inline-test--with
+    (mermaid-inline-test--command (lambda () (mermaid-inline-test--to-fence 1)))
+    (should (= (mermaid-inline-test--images) 1))
+    (mermaid-inline-test--command (lambda () (goto-char (point-max))))
+    (should (= (mermaid-inline-test--images) 2))))
+
+(ert-deftest mermaid-inline-test-enter-on-fence ()
+  "Enter at the start of a block's first line once stopped the previews for good."
+  (mermaid-inline-test--with
+    (mermaid-inline-test--command (lambda () (mermaid-inline-test--to-fence 1)))
+    (mermaid-inline-test--command #'newline)
+    (should (memq #'mermaid-inline--post-command post-command-hook))
+    (mermaid-inline-test--command (lambda () (goto-char (point-max))))
+    (should (= (mermaid-inline-test--images) 2))))
+
+(ert-deftest mermaid-inline-test-off-removes-images ()
+  (mermaid-inline-test--with
+    (mermaid-inline-mode -1)
+    (should (= (mermaid-inline-test--images) 0))))
+
+(defmacro mermaid-inline-test--faces (colors mode &rest body)
+  "Run BODY with the faces of COLORS, an alist of face to (BACKGROUND . FOREGROUND), in background MODE."
+  (declare (indent 2))
+  `(cl-letf (((symbol-function 'face-background) (lambda (face &rest _) (car (alist-get face ,colors))))
+             ((symbol-function 'face-foreground) (lambda (face &rest _) (cdr (alist-get face ,colors))))
+             ((symbol-function 'frame-parameter) (lambda (_frame parameter) (and (eq parameter 'background-mode) ,mode))))
+     ,@body))
+
+(ert-deftest mermaid-inline-test-theme-without-a-theme ()
+  "Without a theme, a terminal frame draws as a graphical frame does, whatever it takes its background for."
+  (let ((mermaid-inline-font-family nil))
+    (mermaid-inline-test--faces '((default . ("unspecified-bg" . "unspecified-fg"))
+                                  (shadow . (nil . "grey70"))
+                                  (link . (nil . "cyan1")))
+        'dark
+      (let ((vars (mermaid-inline-theme-variables)))
+        (should (eq (alist-get 'darkMode vars) :false))
+        (should (equal (alist-get 'background vars) "#ffffff"))
+        (should (equal (alist-get 'primaryColor vars) "#e7ebf9"))
+        (should (equal (alist-get 'lineColor vars) "#7f7f7f"))
+        (should-not (alist-get 'fontFamily vars))))))
+
+(ert-deftest mermaid-inline-test-theme-follows-the-theme ()
+  (let ((mermaid-inline-font-family "Some Mono"))
+    (mermaid-inline-test--faces '((default . ("#fafafa" . "#000000"))
+                                  (shadow . (nil . "#848ea9"))
+                                  (link . (nil . "#0072b2")))
+        'light
+      (let ((vars (mermaid-inline-theme-variables)))
+        (should (equal (alist-get 'background vars) "#fafafa"))
+        (should (equal (alist-get 'primaryColor vars) "#dbe9f1"))
+        (should (equal (alist-get 'lineColor vars) "#848ea9"))
+        (should (equal (alist-get 'fontFamily vars) "Some Mono"))))))
+
+(ert-deftest mermaid-inline-test-no-cli ()
+  "Without a Mermaid CLI, rendering tells once instead of failing."
+  (let ((mermaid-inline-command nil)
+        (mermaid-inline--warned nil)
+        (exec-path nil)
+        (mermaid-inline-cache-directory (make-temp-file "mermaid-inline" t))
+        (called nil))
+    (mermaid-inline-render "graph LR\n  A --> B\n" (lambda (_png) (setq called t)))
+    (should mermaid-inline--warned)
+    (should-not called)))
+
+;;; mermaid-inline-test.el ends here
