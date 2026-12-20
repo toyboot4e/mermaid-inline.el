@@ -4,9 +4,9 @@ Show the =mermaid= blocks of Markdown and Org buffers as images, and the code of
 [[https://github.com/io12/org-fragtog][org-fragtog]] does for LaTeX.
 
 It runs a Mermaid CLI found on =PATH=: the [[https://github.com/mermaid-js/mermaid-cli][official one]] (=mmdc=), or else
-=merman-cli=; =mermaid-inline-command= names another.  It shows the images in a graphical frame.
-=mermaid-inline-show-function= and =mermaid-inline-hide-function= can show them in other ways, such as through a
-terminal's graphics protocol.
+=merman-cli=; =mermaid-inline-command= names another.  The diagrams take the colors and the font of the frame, as
+=mermaid-inline-theme-function= sets them, and show in a graphical frame. =mermaid-inline-show-function= and
+=mermaid-inline-hide-function= can show them in other ways, such as through a terminal's graphics protocol.
 
 ** Install
 
@@ -25,12 +25,23 @@ Without touching your configuration:
 #+begin_src sh
 emacs -Q --init-directory "$(mktemp -d)" --eval '(progn
   (package-vc-install "https://github.com/toyboot4e/mermaid-inline.el")
-  (find-file (make-temp-file "demo" nil ".md" "```mermaid\ngraph LR\n  A --> B\n```\n\nafter\n"))
-  (goto-char (point-max))
+  (find-file (make-temp-file "demo" nil ".md"
+                             (concat "```mermaid\n"
+                                     "flowchart LR\n"
+                                     "  code[Mermaid code] -->|cursor leaves| image([Diagram])\n"
+                                     "  image -->|cursor enters| code\n"
+                                     "```\n\n"
+                                     "Move the cursor onto a diagram to edit its code: the other stays a diagram.\n\n"
+                                     "```mermaid\n"
+                                     "sequenceDiagram\n"
+                                     "  Emacs->>Mermaid CLI: code\n"
+                                     "  Mermaid CLI-->>Emacs: image\n"
+                                     "```\n")))
+  (search-forward "Move")
   (mermaid-inline-mode))'
 #+end_src
 
-The block shows as a diagram.  Move the cursor onto it to edit its code, and off it to see the new diagram.
+The blocks show as diagrams.  Move the cursor onto one to edit its code, and off it to see the diagram again.
 
 In a terminal that speaks the kitty graphics protocol, such as kitty, Ghostty or WezTerm, the images show through
 [[https://github.com/cashmeredev/kitty-graphics.el][kitty-graphics.el]]:
@@ -44,7 +55,18 @@ emacs -Q -nw --init-directory "$(mktemp -d)" --eval '(progn
         (lambda (beg end png) (list (kitty-graphics-display-image png beg end)))
         mermaid-inline-hide-function
         (lambda (ov) (kitty-graphics-remove-images (overlay-start ov) (overlay-end ov))))
-  (find-file (make-temp-file "demo" nil ".md" "```mermaid\ngraph LR\n  A --> B\n```\n\nafter\n"))
-  (goto-char (point-max))
+  (find-file (make-temp-file "demo" nil ".md"
+                             (concat "```mermaid\n"
+                                     "flowchart LR\n"
+                                     "  code[Mermaid code] -->|cursor leaves| image([Diagram])\n"
+                                     "  image -->|cursor enters| code\n"
+                                     "```\n\n"
+                                     "Move the cursor onto a diagram to edit its code: the other stays a diagram.\n\n"
+                                     "```mermaid\n"
+                                     "sequenceDiagram\n"
+                                     "  Emacs->>Mermaid CLI: code\n"
+                                     "  Mermaid CLI-->>Emacs: image\n"
+                                     "```\n")))
+  (search-forward "Move")
   (mermaid-inline-mode))'
 #+end_src
