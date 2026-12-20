@@ -81,9 +81,12 @@ A monospace cell is 0.6 em wide."
     2))
 
 (defun mermaid-inline-show-image (beg end png)
-  "Show PNG over the text from BEG to END with an overlay, and return it in a list."
+  "Show PNG over the text from BEG to END with an overlay, and return it in a list.
+The PNG has the pixels of the screen, which a HiDPI frame has more of than its own."
   (let ((ov (make-overlay beg end)))
-    (overlay-put ov 'display (create-image png nil nil :max-width (window-body-width nil t)))
+    (overlay-put ov 'display (create-image png nil nil
+                                           :scale (/ 1.0 (frame-scale-factor))
+                                           :max-width (window-body-width nil t)))
     (list ov)))
 
 (defun mermaid-inline--rgb (color)
