@@ -65,7 +65,8 @@ It is called after each command."
   :type 'function)
 
 (defconst mermaid-inline-markdown-regexp
-  "^\\([`~]\\{3,\\}\\)[ \t]*mermaid[ \t]*\n\\(?2:\\(?:.*\n\\)*?\\)\\1[ \t]*$")
+  "^[ \t]*\\([`~]\\{3,\\}\\)[ \t]*mermaid[ \t]*\n\\(?2:\\(?:.*\n\\)*?\\)[ \t]*\\1[ \t]*$"
+  "A Mermaid block of Markdown, indented or not, as in a list item.")
 
 (defconst mermaid-inline-org-regexp
   "^[ \t]*#\\+begin_src[ \t]+mermaid\\(?3:[ \t].*\\)?\n\\(?2:\\(?:.*\n\\)*?\\)[ \t]*#\\+end_src[ \t]*$")

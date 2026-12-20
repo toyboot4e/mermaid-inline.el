@@ -107,4 +107,16 @@
     (should mermaid-inline--warned)
     (should-not called)))
 
+(ert-deftest mermaid-inline-test-indented-block ()
+  "A block in a list item, indented, shows as an image too."
+  (cl-letf (((symbol-function 'mermaid-inline-render) (lambda (_code callback) (funcall callback "/image.png"))))
+    (let ((mermaid-inline-show-function
+           (lambda (beg end _png)
+             (let ((ov (make-overlay beg end))) (overlay-put ov 'display "[image]") (list ov)))))
+      (with-temp-buffer
+        (insert "- item\n\n  ```mermaid\n  graph LR\n    A --> B\n  ```\n\nend\n")
+        (goto-char (point-max))
+        (mermaid-inline-mode 1)
+        (should (= (mermaid-inline-test--images) 1))))))
+
 ;;; mermaid-inline-test.el ends here
