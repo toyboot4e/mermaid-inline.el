@@ -40,6 +40,11 @@ Nil finds mmdc, or else the mmdc subcommand of merman-cli, on the variable `exec
   "A function that returns the scale to render at."
   :type 'function)
 
+(defcustom mermaid-inline-font-family nil
+  "The font of the diagrams.
+Nil takes the font of the default face on a graphical frame, which a terminal frame has none of, else Mermaid's own."
+  :type '(choice (const :tag "The font of a graphical frame" nil) string))
+
 (defcustom mermaid-inline-theme-function #'mermaid-inline-theme-variables
   "A function that returns the theme variables of Mermaid's base theme, as an alist.
 Nil draws with Mermaid's default theme instead."
@@ -109,6 +114,14 @@ A #rrggbb color is read as is: `color-name-to-rgb' would round it to the colors 
                             (mermaid-inline--rgb from) (mermaid-inline--rgb to))
                  '(2))))
 
+(defun mermaid-inline--font-family ()
+  "The font of the diagrams, from `mermaid-inline-font-family' or a graphical frame, or nil."
+  (or mermaid-inline-font-family
+      (seq-some (lambda (frame)
+                  (let ((family (and (display-graphic-p frame) (face-attribute 'default :family frame))))
+                    (and (stringp family) (not (member family '("default" "unspecified-family"))) family)))
+                (cons (selected-frame) (frame-list)))))
+
 (defun mermaid-inline-theme-variables ()
   "Theme variables that draw diagrams in the colors and the font of the selected frame."
   (let* ((dark (eq (frame-parameter nil 'background-mode) 'dark))
@@ -116,7 +129,7 @@ A #rrggbb color is read as is: `color-name-to-rgb' would round it to the colors 
          (fg (mermaid-inline--hex (face-foreground 'default nil t) (if dark "#ffffff" "#000000")))
          (line (mermaid-inline--hex (face-foreground 'shadow nil t) (mermaid-inline--mix bg fg 0.5)))
          (accent (mermaid-inline--hex (face-foreground 'link nil t) line))
-         (family (face-attribute 'default :family nil t)))
+         (family (mermaid-inline--font-family)))
     `((darkMode . ,(if dark t :false))
       (background . ,bg)
       (primaryColor . ,(mermaid-inline--mix bg accent 0.12))
@@ -126,8 +139,7 @@ A #rrggbb color is read as is: `color-name-to-rgb' would round it to the colors 
       (textColor . ,fg)
       (edgeLabelBackground . ,bg)
       (clusterBkg . ,(mermaid-inline--mix bg accent 0.05))
-      ,@(and (stringp family) (not (string-prefix-p "unspecified" family))
-             `((fontFamily . ,family))))))
+      ,@(and family `((fontFamily . ,family))))))
 
 (defun mermaid-inline--config ()
   "The Mermaid configuration to render with, as JSON, or nil for the default theme."
