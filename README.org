@@ -73,3 +73,9 @@ emacs -Q -nw --init-directory "$(mktemp -d)" --eval '(progn
   (search-forward "Move")
   (mermaid-inline-mode))'
 #+end_src
+
+#+begin_quote
+*Warning*  For comfortable image/mermaid view in terminal, you need a lot of updates to =kitty-graphics.el=,
+[[https://github.com/cashmeredev/kitty-graphics.el/pull/56#issuecomment-7872206313][as I commented here]].  Patch
+yourself, or it may not work well.
+#+end_quote
