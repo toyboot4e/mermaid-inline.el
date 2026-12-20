@@ -96,7 +96,7 @@ The PNG has the pixels of the screen, which a HiDPI frame has more of than its o
 
 (defun mermaid-inline--rgb (color)
   "COLOR as a list of red, green and blue from 0 to 1, or nil.
-A #rrggbb color is read as is: `color-name-to-rgb' would round it to the colors of a terminal."
+A #rrggbb color is read as is, since `color-name-to-rgb' would round it to the colors of a terminal."
   (cond ((not (stringp color)) nil)
         ((string-match "\\`#\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\'" color)
          (mapcar (lambda (i) (/ (string-to-number (match-string i color) 16) 255.0)) '(1 2 3)))
@@ -157,7 +157,7 @@ A #rrggbb color is read as is: `color-name-to-rgb' would round it to the colors 
       (progn
         (unless mermaid-inline--warned
           (setq mermaid-inline--warned t)
-          (message "mermaid-inline: no Mermaid CLI: install mmdc (@mermaid-js/mermaid-cli) or merman-cli"))
+          (message "mermaid-inline found no Mermaid CLI.  Install mmdc (@mermaid-js/mermaid-cli) or merman-cli"))
         nil)))
 
 (defun mermaid-inline-render (code callback)
@@ -189,7 +189,7 @@ A #rrggbb color is read as is: `color-name-to-rgb' would round it to the colors 
              (if (and (zerop (process-exit-status proc)) (file-exists-p (concat base ".tmp.png")))
                  (progn (rename-file (concat base ".tmp.png") png t)
                         (funcall callback png))
-               (message "mermaid-inline: %s"
+               (message "The Mermaid CLI failed with %s"
                         (with-current-buffer errors
                           (car (string-lines (string-trim (buffer-string)) t)))))
              (kill-buffer errors)))))))))
@@ -265,7 +265,7 @@ That one waits until the cursor leaves it, so that the CLI does not run for each
     (save-excursion
       (goto-char beg)
       (end-of-line)
-      ;; The block may start above. perf: find its first line by a word rather than by the regexp
+      ;; The block may start above, and a word finds its first line faster than the regexp
       (let ((above (save-excursion
                      (and (search-backward "mermaid" nil t) (line-beginning-position)))))
         (goto-char (if (and above (>= (or (car (mermaid-inline--block-at above)) 0) beg))
