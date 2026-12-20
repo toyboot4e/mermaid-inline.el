@@ -3,9 +3,10 @@
 Show the =mermaid= blocks of Markdown and Org buffers as images, and the code of the block that the cursor enters, as
 [[https://github.com/io12/org-fragtog][org-fragtog]] does for LaTeX.
 
-It runs the [[https://github.com/mermaid-js/mermaid-cli][Mermaid CLI]] (=mmdc=), which must be on =PATH=, and shows the
-images in a graphical frame.  =mermaid-inline-show-function= and =mermaid-inline-hide-function= can show them in other
-ways, such as through a terminal's graphics protocol.
+It runs a Mermaid CLI found on =PATH=: the [[https://github.com/mermaid-js/mermaid-cli][official one]] (=mmdc=), or else
+=merman-cli=; =mermaid-inline-command= names another.  It shows the images in a graphical frame.
+=mermaid-inline-show-function= and =mermaid-inline-hide-function= can show them in other ways, such as through a
+terminal's graphics protocol.
 
 ** Install
 

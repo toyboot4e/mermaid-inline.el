@@ -23,9 +23,11 @@
   "Show Mermaid blocks as images."
   :group 'multimedia)
 
-(defcustom mermaid-inline-command '("mmdc")
-  "The Mermaid CLI and its first arguments, which take those of mmdc after them."
-  :type '(repeat string))
+(defcustom mermaid-inline-command nil
+  "The Mermaid CLI and its first arguments, which take those of mmdc after them.
+Nil finds mmdc, or else the mmdc subcommand of merman-cli, on the variable `exec-path'."
+  :type '(choice (const :tag "Find mmdc or merman-cli" nil)
+                 (repeat string)))
 
 (defcustom mermaid-inline-cache-directory (locate-user-emacs-file "mermaid-inline/")
   "Where the rendered images are cached."
@@ -76,6 +78,20 @@ A monospace cell is 0.6 em wide."
     (overlay-put ov 'display (create-image png nil nil :max-width (window-body-width nil t)))
     (list ov)))
 
+(defvar mermaid-inline--warned nil
+  "Whether the lack of a Mermaid CLI was told.")
+
+(defun mermaid-inline--command ()
+  "The Mermaid CLI to run, from `mermaid-inline-command' or the variable `exec-path', or nil, told once."
+  (or mermaid-inline-command
+      (and (executable-find "mmdc") '("mmdc"))
+      (and (executable-find "merman-cli") '("merman-cli" "mmdc"))
+      (progn
+        (unless mermaid-inline--warned
+          (setq mermaid-inline--warned t)
+          (message "mermaid-inline: no Mermaid CLI: install mmdc (@mermaid-js/mermaid-cli) or merman-cli"))
+        nil)))
+
 (defun mermaid-inline-render (code callback)
   "Call CALLBACK with the PNG that CODE renders to, cached by CODE, the theme and the scale."
   (let* ((theme (if (eq (frame-parameter nil 'background-mode) 'dark) "dark" "default"))
@@ -83,14 +99,16 @@ A monospace cell is 0.6 em wide."
          (base (expand-file-name (secure-hash 'sha1 (concat theme " " scale "\n" code))
                                  mermaid-inline-cache-directory))
          (png (concat base ".png")))
-    (if (file-exists-p png)
-        (funcall callback png)
+    (cond
+     ((file-exists-p png)
+      (funcall callback png))
+     ((mermaid-inline--command)
       (make-directory mermaid-inline-cache-directory t)
       (with-temp-file (concat base ".mmd") (insert code))
       (let ((errors (generate-new-buffer " *mermaid-inline*")))
         (make-process
          :name "mermaid-inline" :buffer errors :noquery t :connection-type 'pipe
-         :command (append mermaid-inline-command
+         :command (append (mermaid-inline--command)
                           (list "--quiet" "-i" (concat base ".mmd") "-o" (concat base ".tmp.png")
                                 "-t" theme "-b" "transparent" "-s" scale))
          :sentinel
@@ -102,7 +120,7 @@ A monospace cell is 0.6 em wide."
                (message "mermaid-inline: %s"
                         (with-current-buffer errors
                           (car (string-lines (string-trim (buffer-string)) t)))))
-             (kill-buffer errors))))))))
+             (kill-buffer errors)))))))))
 
 (defun mermaid-inline--overlays (beg end)
   (seq-filter (lambda (ov) (overlay-get ov 'mermaid-inline)) (overlays-in beg end)))
