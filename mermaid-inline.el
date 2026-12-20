@@ -19,6 +19,9 @@
 
 ;;; Code:
 
+(require 'cl-lib)
+(require 'color)
+
 (defgroup mermaid-inline nil
   "Show Mermaid blocks as images."
   :group 'multimedia)
@@ -36,6 +39,11 @@ Nil finds mmdc, or else the mmdc subcommand of merman-cli, on the variable `exec
 (defcustom mermaid-inline-scale-function #'mermaid-inline-scale
   "A function that returns the scale to render at."
   :type 'function)
+
+(defcustom mermaid-inline-theme-function #'mermaid-inline-theme-variables
+  "A function that returns the theme variables of Mermaid's base theme, as an alist.
+Nil draws with Mermaid's default theme instead."
+  :type '(choice function (const :tag "Mermaid's default theme" nil)))
 
 (defcustom mermaid-inline-show-function #'mermaid-inline-show-image
   "A function that shows the PNG file over the text from BEG to END.
@@ -78,6 +86,51 @@ A monospace cell is 0.6 em wide."
     (overlay-put ov 'display (create-image png nil nil :max-width (window-body-width nil t)))
     (list ov)))
 
+(defun mermaid-inline--rgb (color)
+  "COLOR as a list of red, green and blue from 0 to 1, or nil.
+A #rrggbb color is read as is: `color-name-to-rgb' would round it to the colors of a terminal."
+  (cond ((not (stringp color)) nil)
+        ((string-match "\\`#\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\'" color)
+         (mapcar (lambda (i) (/ (string-to-number (match-string i color) 16) 255.0)) '(1 2 3)))
+        ((color-name-to-rgb color))))
+
+(defun mermaid-inline--hex (color fallback)
+  "COLOR as #rrggbb, or FALLBACK when it is unspecified."
+  (let ((rgb (mermaid-inline--rgb color)))
+    (if rgb (apply #'color-rgb-to-hex (append rgb '(2))) fallback)))
+
+(defun mermaid-inline--mix (from to ratio)
+  "The color RATIO of the way from FROM to TO, both #rrggbb."
+  (apply #'color-rgb-to-hex
+         (append (cl-mapcar (lambda (a b) (+ (* (- 1 ratio) a) (* ratio b)))
+                            (mermaid-inline--rgb from) (mermaid-inline--rgb to))
+                 '(2))))
+
+(defun mermaid-inline-theme-variables ()
+  "Theme variables that draw diagrams in the colors and the font of the selected frame."
+  (let* ((dark (eq (frame-parameter nil 'background-mode) 'dark))
+         (bg (mermaid-inline--hex (face-background 'default nil t) (if dark "#000000" "#ffffff")))
+         (fg (mermaid-inline--hex (face-foreground 'default nil t) (if dark "#ffffff" "#000000")))
+         (line (mermaid-inline--hex (face-foreground 'shadow nil t) (mermaid-inline--mix bg fg 0.5)))
+         (accent (mermaid-inline--hex (face-foreground 'link nil t) line))
+         (family (face-attribute 'default :family nil t)))
+    `((darkMode . ,(if dark t :false))
+      (background . ,bg)
+      (primaryColor . ,(mermaid-inline--mix bg accent 0.12))
+      (primaryTextColor . ,fg)
+      (primaryBorderColor . ,(mermaid-inline--mix bg accent 0.6))
+      (lineColor . ,line)
+      (textColor . ,fg)
+      (edgeLabelBackground . ,bg)
+      (clusterBkg . ,(mermaid-inline--mix bg accent 0.05))
+      ,@(and (stringp family) (not (string-prefix-p "unspecified" family))
+             `((fontFamily . ,family))))))
+
+(defun mermaid-inline--config ()
+  "The Mermaid configuration to render with, as JSON, or nil for the default theme."
+  (when mermaid-inline-theme-function
+    (json-serialize `((theme . "base") (themeVariables . ,(funcall mermaid-inline-theme-function))))))
+
 (defvar mermaid-inline--warned nil
   "Whether the lack of a Mermaid CLI was told.")
 
@@ -94,7 +147,8 @@ A monospace cell is 0.6 em wide."
 
 (defun mermaid-inline-render (code callback)
   "Call CALLBACK with the PNG that CODE renders to, cached by CODE, the theme and the scale."
-  (let* ((theme (if (eq (frame-parameter nil 'background-mode) 'dark) "dark" "default"))
+  (let* ((config (mermaid-inline--config))
+         (theme (or config (if (eq (frame-parameter nil 'background-mode) 'dark) "dark" "default")))
          (scale (number-to-string (funcall mermaid-inline-scale-function)))
          (base (expand-file-name (secure-hash 'sha1 (concat theme " " scale "\n" code))
                                  mermaid-inline-cache-directory))
@@ -105,12 +159,15 @@ A monospace cell is 0.6 em wide."
      ((mermaid-inline--command)
       (make-directory mermaid-inline-cache-directory t)
       (with-temp-file (concat base ".mmd") (insert code))
+      (when config
+        (with-temp-file (concat base ".json") (insert config)))
       (let ((errors (generate-new-buffer " *mermaid-inline*")))
         (make-process
          :name "mermaid-inline" :buffer errors :noquery t :connection-type 'pipe
          :command (append (mermaid-inline--command)
                           (list "--quiet" "-i" (concat base ".mmd") "-o" (concat base ".tmp.png")
-                                "-t" theme "-b" "transparent" "-s" scale))
+                                "-b" "transparent" "-s" scale)
+                          (if config (list "-c" (concat base ".json")) (list "-t" theme)))
          :sentinel
          (lambda (proc _event)
            (unless (process-live-p proc)
