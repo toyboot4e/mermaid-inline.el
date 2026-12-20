@@ -107,18 +107,6 @@
     (should mermaid-inline--warned)
     (should-not called)))
 
-(ert-deftest mermaid-inline-test-indented-block ()
-  "A block in a list item, indented, shows as an image too."
-  (cl-letf (((symbol-function 'mermaid-inline-render) (lambda (_code callback) (funcall callback "/image.png"))))
-    (let ((mermaid-inline-show-function
-           (lambda (beg end _png)
-             (let ((ov (make-overlay beg end))) (overlay-put ov 'display "[image]") (list ov)))))
-      (with-temp-buffer
-        (insert "- item\n\n  ```mermaid\n  graph LR\n    A --> B\n  ```\n\nend\n")
-        (goto-char (point-max))
-        (mermaid-inline-mode 1)
-        (should (= (mermaid-inline-test--images) 1))))))
-
 (defun mermaid-inline-test--fake-cli ()
   "A Mermaid CLI that logs its runs and writes an image after a moment, and its log."
   (let* ((dir (file-name-as-directory (make-temp-file "mermaid-inline-cli" t)))
@@ -152,5 +140,34 @@
     (should (= (length got) 2))
     (should (file-exists-p (car got)))
     (should (equal (with-temp-buffer (insert-file-contents log) (buffer-string)) "run\n"))))
+
+(ert-deftest mermaid-inline-test-indented-block ()
+  "A block in a list item, indented, shows as an image too."
+  (cl-letf (((symbol-function 'mermaid-inline-render) (lambda (_code callback) (funcall callback "/image.png"))))
+    (let ((mermaid-inline-show-function
+           (lambda (beg end _png)
+             (let ((ov (make-overlay beg end))) (overlay-put ov 'display "[image]") (list ov)))))
+      (with-temp-buffer
+        (insert "- item\n\n  ```mermaid\n  graph LR\n    A --> B\n  ```\n\nend\n")
+        (goto-char (point-max))
+        (mermaid-inline-mode 1)
+        (should (= (mermaid-inline-test--images) 1))))))
+
+(ert-deftest mermaid-inline-test-theme-change ()
+  "A theme enabled afterwards draws the shown diagrams again in its colors."
+  (let ((codes nil))
+    (cl-letf (((symbol-function 'mermaid-inline-render)
+               (lambda (code callback) (push code codes) (funcall callback "/image.png"))))
+      (let ((mermaid-inline-show-function
+             (lambda (beg end _png)
+               (let ((ov (make-overlay beg end))) (overlay-put ov 'display "[image]") (list ov)))))
+        (with-temp-buffer
+          (insert "```mermaid\ngraph LR\n  A --> B\n```\n\nend\n")
+          (goto-char (point-max))
+          (mermaid-inline-mode 1)
+          (setq codes nil)
+          (run-hook-with-args 'enable-theme-functions 'some-theme)
+          (should (= (length codes) 1))
+          (should (= (mermaid-inline-test--images) 1)))))))
 
 ;;; mermaid-inline-test.el ends here

@@ -305,6 +305,19 @@ That one waits until the cursor leaves it, so that the CLI does not run for each
         (setq mermaid-inline--revealed (copy-marker (overlay-start ov)))
         (mermaid-inline--remove ov)))))
 
+(defun mermaid-inline-refresh ()
+  "Draw the diagrams of the buffer again, as after a change of theme."
+  (interactive)
+  (when mermaid-inline-mode
+    (mapc #'mermaid-inline--remove (mermaid-inline--overlays (point-min) (point-max)))
+    (mermaid-inline-preview)))
+
+(defun mermaid-inline--refresh-all (&rest _)
+  "Draw the diagrams of every buffer again, in the colors of a theme just enabled."
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (mermaid-inline-refresh))))
+
 ;;;###autoload
 (define-minor-mode mermaid-inline-mode
   "Show the Mermaid blocks of the buffer as images, but the one at point."
@@ -314,6 +327,7 @@ That one waits until the cursor leaves it, so that the CLI does not run for each
         (add-hook 'post-command-hook #'mermaid-inline--post-command nil t)
         (add-hook 'after-change-functions #'mermaid-inline--after-change nil t)
         (add-hook 'after-save-hook #'mermaid-inline-preview nil t)
+        (add-hook 'enable-theme-functions #'mermaid-inline--refresh-all)
         (mermaid-inline-preview))
     (remove-hook 'post-command-hook #'mermaid-inline--post-command t)
     (remove-hook 'after-change-functions #'mermaid-inline--after-change t)
