@@ -119,4 +119,38 @@
         (mermaid-inline-mode 1)
         (should (= (mermaid-inline-test--images) 1))))))
 
+(defun mermaid-inline-test--fake-cli ()
+  "A Mermaid CLI that logs its runs and writes an image after a moment, and its log."
+  (let* ((dir (file-name-as-directory (make-temp-file "mermaid-inline-cli" t)))
+         (cli (expand-file-name "mmdc" dir))
+         (log (expand-file-name "runs" dir)))
+    (with-temp-file cli
+      (insert "#!/bin/sh\n"
+              "echo run >> " (shell-quote-argument log) "\n"
+              "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done\n"
+              "sleep 0.3\n"
+              "printf image > \"$out\"\n"))
+    (set-file-modes cli #o755)
+    (cons cli log)))
+
+(defun mermaid-inline-test--wait (predicate)
+  "Wait up to 10 seconds for PREDICATE."
+  (let ((deadline (+ (float-time) 10)))
+    (while (and (not (funcall predicate)) (< (float-time) deadline))
+      (accept-process-output nil 0.05))))
+
+(ert-deftest mermaid-inline-test-same-code-renders-once ()
+  "Blocks of the same code render once, and both get the image."
+  (pcase-let* ((`(,cli . ,log) (mermaid-inline-test--fake-cli))
+               (mermaid-inline-command (list cli))
+               (mermaid-inline-cache-directory (make-temp-file "mermaid-inline-cache" t))
+               (mermaid-inline-theme-function nil)
+               (got nil))
+    (dotimes (_ 2)
+      (mermaid-inline-render "graph LR\n  A --> B\n" (lambda (png) (push png got))))
+    (mermaid-inline-test--wait (lambda () (= (length got) 2)))
+    (should (= (length got) 2))
+    (should (file-exists-p (car got)))
+    (should (equal (with-temp-buffer (insert-file-contents log) (buffer-string)) "run\n"))))
+
 ;;; mermaid-inline-test.el ends here

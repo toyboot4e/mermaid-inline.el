@@ -157,6 +157,9 @@ so that both draw alike."
           (message "mermaid-inline found no Mermaid CLI.  Install mmdc (@mermaid-js/mermaid-cli) or merman-cli"))
         nil)))
 
+(defvar mermaid-inline--rendering (make-hash-table :test #'equal)
+  "The images that render, by the file they render to, with the callbacks that wait for them.")
+
 (defun mermaid-inline-render (code callback)
   "Call CALLBACK with the PNG that CODE renders to, cached by CODE, the theme and the scale."
   (let* ((config (mermaid-inline--config))
@@ -168,7 +171,11 @@ so that both draw alike."
     (cond
      ((file-exists-p png)
       (funcall callback png))
+     ;; Blocks of the same code wait for the same image, which a second run would race the first to write
+     ((gethash png mermaid-inline--rendering)
+      (push callback (gethash png mermaid-inline--rendering)))
      ((mermaid-inline--command)
+      (puthash png (list callback) mermaid-inline--rendering)
       (make-directory mermaid-inline-cache-directory t)
       (with-temp-file (concat base ".mmd") (insert code))
       (when config
@@ -183,12 +190,15 @@ so that both draw alike."
          :sentinel
          (lambda (proc _event)
            (unless (process-live-p proc)
-             (if (and (zerop (process-exit-status proc)) (file-exists-p (concat base ".tmp.png")))
-                 (progn (rename-file (concat base ".tmp.png") png t)
-                        (funcall callback png))
-               (message "The Mermaid CLI failed with %s"
-                        (with-current-buffer errors
-                          (car (string-lines (string-trim (buffer-string)) t)))))
+             (let ((callbacks (reverse (gethash png mermaid-inline--rendering))))
+               (remhash png mermaid-inline--rendering)
+               (if (and (zerop (process-exit-status proc)) (file-exists-p (concat base ".tmp.png")))
+                   (progn (rename-file (concat base ".tmp.png") png t)
+                          (dolist (callback callbacks)
+                            (funcall callback png)))
+                 (message "The Mermaid CLI failed with %s"
+                          (with-current-buffer errors
+                            (car (string-lines (string-trim (buffer-string)) t))))))
              (kill-buffer errors)))))))))
 
 (defun mermaid-inline--overlays (beg end)
