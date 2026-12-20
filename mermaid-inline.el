@@ -199,7 +199,9 @@ That one waits until the cursor leaves it, so that the CLI does not run for each
         (goto-char (if (and above (>= (or (car (mermaid-inline--block-at above)) 0) beg))
                        above
                      (line-beginning-position))))
-      (while (search-forward "mermaid" (save-excursion (goto-char end) (line-end-position)) t)
+      (while (let ((bound (save-excursion (goto-char end) (line-end-position))))
+               ;; A block that the search passed may end after the change
+               (and (< (point) bound) (search-forward "mermaid" bound t)))
         (let* ((start (line-beginning-position))
                (stop (car (mermaid-inline--block-at start))))
           (cond
