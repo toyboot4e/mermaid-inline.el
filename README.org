@@ -30,3 +30,20 @@ emacs -Q --init-directory "$(mktemp -d)" --eval '(progn
 #+end_src
 
 The block shows as a diagram.  Move the cursor onto it to edit its code, and off it to see the new diagram.
+
+In a terminal that speaks the kitty graphics protocol, such as kitty, Ghostty or WezTerm, the images show through
+[[https://github.com/cashmeredev/kitty-graphics.el][kitty-graphics.el]]:
+
+#+begin_src sh
+emacs -Q -nw --init-directory "$(mktemp -d)" --eval '(progn
+  (package-vc-install "https://github.com/toyboot4e/mermaid-inline.el")
+  (package-vc-install "https://github.com/cashmeredev/kitty-graphics.el")
+  (kitty-graphics-setup)
+  (setq mermaid-inline-show-function
+        (lambda (beg end png) (list (kitty-graphics-display-image png beg end)))
+        mermaid-inline-hide-function
+        (lambda (ov) (kitty-graphics-remove-images (overlay-start ov) (overlay-end ov))))
+  (find-file (make-temp-file "demo" nil ".md" "```mermaid\ngraph LR\n  A --> B\n```\n\nafter\n"))
+  (goto-char (point-max))
+  (mermaid-inline-mode))'
+#+end_src
