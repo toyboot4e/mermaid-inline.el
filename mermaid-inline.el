@@ -65,7 +65,7 @@ It is called after each command."
   :type 'function)
 
 (defconst mermaid-inline-markdown-regexp
-  "^[ \t]*\\([`~]\\{3,\\}\\)[ \t]*mermaid[ \t]*\n\\(?2:\\(?:.*\n\\)*?\\)[ \t]*\\1[ \t]*$"
+  "^[ \t]*\\(`\\{3,\\}\\|~\\{3,\\}\\)[ \t]*mermaid\\(?:[ \t][^\n]*\\)?\n\\(?2:\\(?:.*\n\\)*?\\)[ \t]*\\1[`~]*[ \t]*$"
   "A Mermaid block of Markdown, indented or not, as in a list item.")
 
 (defconst mermaid-inline-org-regexp
@@ -75,6 +75,9 @@ It is called after each command."
 
 (defvar-local mermaid-inline--revealed nil
   "The start of the block whose code is shown while the cursor is in it.")
+
+(defvar-local mermaid-inline--generation 0
+  "How many times the diagrams were drawn again, so that a render begun before does not show its image.")
 
 (defvar-local mermaid-inline--changed nil
   "The text changed since the last command, as a pair of markers, or nil.")
@@ -175,31 +178,37 @@ so that both draw alike."
      ((gethash png mermaid-inline--rendering)
       (push callback (gethash png mermaid-inline--rendering)))
      ((mermaid-inline--command)
-      (puthash png (list callback) mermaid-inline--rendering)
-      (make-directory mermaid-inline-cache-directory t)
-      (with-temp-file (concat base ".mmd") (insert code))
-      (when config
-        (with-temp-file (concat base ".json") (insert config)))
       (let ((errors (generate-new-buffer " *mermaid-inline*")))
-        (make-process
-         :name "mermaid-inline" :buffer errors :noquery t :connection-type 'pipe
-         :command (append (mermaid-inline--command)
-                          (list "--quiet" "-i" (concat base ".mmd") "-o" (concat base ".tmp.png")
-                                "-b" "transparent" "-s" scale)
-                          (if config (list "-c" (concat base ".json")) (list "-t" theme)))
-         :sentinel
-         (lambda (proc _event)
-           (unless (process-live-p proc)
-             (let ((callbacks (reverse (gethash png mermaid-inline--rendering))))
-               (remhash png mermaid-inline--rendering)
-               (if (and (zerop (process-exit-status proc)) (file-exists-p (concat base ".tmp.png")))
-                   (progn (rename-file (concat base ".tmp.png") png t)
-                          (dolist (callback callbacks)
-                            (funcall callback png)))
-                 (message "The Mermaid CLI failed with %s"
-                          (with-current-buffer errors
-                            (car (string-lines (string-trim (buffer-string)) t))))))
-             (kill-buffer errors)))))))))
+        ;; A CLI that cannot start leaves no entry, which would keep the code from rendering again
+        (condition-case err
+            (progn
+              (make-directory mermaid-inline-cache-directory t)
+              (with-temp-file (concat base ".mmd") (insert code))
+              (when config
+                (with-temp-file (concat base ".json") (insert config)))
+              (make-process
+               :name "mermaid-inline" :buffer errors :noquery t :connection-type 'pipe
+               :command (append (mermaid-inline--command)
+                                (list "--quiet" "-i" (concat base ".mmd") "-o" (concat base ".tmp.png")
+                                      "-b" "transparent" "-s" scale)
+                                (if config (list "-c" (concat base ".json")) (list "-t" theme)))
+               :sentinel
+               (lambda (proc _event)
+                 (unless (process-live-p proc)
+                   (let ((callbacks (reverse (gethash png mermaid-inline--rendering))))
+                     (remhash png mermaid-inline--rendering)
+                     (if (and (zerop (process-exit-status proc)) (file-exists-p (concat base ".tmp.png")))
+                         (progn (rename-file (concat base ".tmp.png") png t)
+                                (dolist (callback callbacks)
+                                  (funcall callback png)))
+                       (message "The Mermaid CLI failed with %s"
+                                (with-current-buffer errors
+                                  (car (string-lines (string-trim (buffer-string)) t))))))
+                   (kill-buffer errors))))
+              (puthash png (list callback) mermaid-inline--rendering))
+          (error
+           (kill-buffer errors)
+           (message "The Mermaid CLI could not start: %s" (error-message-string err)))))))))
 
 (defun mermaid-inline--overlays (beg end)
   (seq-filter (lambda (ov) (overlay-get ov 'mermaid-inline)) (overlays-in beg end)))
@@ -207,9 +216,9 @@ so that both draw alike."
 (defun mermaid-inline--remove (ov)
   (funcall mermaid-inline-hide-function ov))
 
-(defun mermaid-inline--show (beg end png)
+(defun mermaid-inline--show (beg end png code)
   (dolist (ov (funcall mermaid-inline-show-function beg end png))
-    (overlay-put ov 'mermaid-inline t)))
+    (overlay-put ov 'mermaid-inline code)))
 
 (defun mermaid-inline--regexp ()
   (if (derived-mode-p 'org-mode) mermaid-inline-org-regexp mermaid-inline-markdown-regexp))
@@ -222,24 +231,31 @@ so that both draw alike."
 (defun mermaid-inline--block-at (beg)
   "The end and the code of the block that starts at BEG."
   (save-excursion
-    (goto-char beg)
-    (let ((case-fold-search t))
-      (and (looking-at (mermaid-inline--regexp)) (mermaid-inline--matched)))))
+    (save-restriction
+      (widen)
+      (goto-char beg)
+      (let ((case-fold-search t))
+        (and (looking-at (mermaid-inline--regexp)) (mermaid-inline--matched))))))
 
 (defun mermaid-inline-preview (&optional from to)
   "Show the blocks that start between FROM and TO as images, but the one at point."
   (let ((buffer (current-buffer))
         (regexp (mermaid-inline--regexp))
         (case-fold-search t)
+        (generation mermaid-inline--generation)
         blocks)
     (save-excursion
-      (goto-char (or from (point-min)))
-      (while (and (re-search-forward regexp nil t)
-                  (or (null to) (< (match-beginning 0) to)))
-        (when-let* ((block (mermaid-inline--matched)))
-          (push (list (copy-marker (match-beginning 0)) (car block) (cdr block)) blocks))))
+      (save-restriction
+        (widen)
+        (goto-char (or from (point-min)))
+        (while (and (re-search-forward regexp nil t)
+                    (or (null to) (< (match-beginning 0) to)))
+          (when-let* ((block (mermaid-inline--matched)))
+            (push (list (copy-marker (match-beginning 0)) (car block) (cdr block)) blocks)))))
     (pcase-dolist (`(,beg ,end ,code) blocks)
-      (unless (mermaid-inline--overlays beg end)
+      (unless (let ((ovs (mermaid-inline--overlays beg end)))
+                (or (seq-some (lambda (ov) (equal (overlay-get ov 'mermaid-inline) code)) ovs)
+                    (ignore (mapc #'mermaid-inline--remove ovs))))
         (mermaid-inline-render
          code
          (lambda (png)
@@ -247,11 +263,11 @@ so that both draw alike."
              (with-current-buffer buffer
                (pcase (mermaid-inline--block-at beg)
                  ((and `(,end . ,(pred (equal code)))
-                       (guard (and mermaid-inline-mode
+                       (guard (and mermaid-inline-mode (eq generation mermaid-inline--generation)
                                    (null (mermaid-inline--overlays beg end)))))
                   (if (<= beg (point) end)
                       (setq mermaid-inline--revealed beg)
-                    (mermaid-inline--show beg end png))))))))))))
+                    (mermaid-inline--show beg end png code))))))))))))
 
 (defun mermaid-inline--after-change (beg end _length)
   ;; The preview of a deleted block stays as an empty overlay, and would pass for the preview of a block inserted there
@@ -268,13 +284,15 @@ so that both draw alike."
   "Preview the blocks that the text between BEG and END is part of, but the one at point.
 That one waits until the cursor leaves it, so that the CLI does not run for each key."
   (let ((here (point))
-        (case-fold-search t))
+        (case-fold-search t)
+        starts)
     (save-excursion
       (goto-char beg)
       (end-of-line)
       ;; The block may start above, and a word finds its first line faster than the regexp
       (let ((above (save-excursion
-                     (and (search-backward "mermaid" nil t) (line-beginning-position)))))
+                     (and (re-search-backward "^[ \t]*\\(?:[`~]\\{3,\\}[ \t]*\\|#\\+begin_src[ \t]+\\)mermaid" nil t)
+                          (line-beginning-position)))))
         (goto-char (if (and above (>= (or (car (mermaid-inline--block-at above)) 0) beg))
                        above
                      (line-beginning-position))))
@@ -286,19 +304,21 @@ That one waits until the cursor leaves it, so that the CLI does not run for each
           (cond
            ((null stop))
            ((<= start here stop) (setq mermaid-inline--revealed (copy-marker start)))
-           (t (mermaid-inline-preview start (1+ start))))
-          (goto-char (max (point) (or stop 0))))))))
+           (t (push start starts)))
+          (goto-char (max (point) (or stop 0))))))
+    (dolist (start starts)
+      (mermaid-inline-preview start (1+ start)))))
 
 (defun mermaid-inline--post-command ()
-  (when mermaid-inline--changed
-    (pcase-let ((`(,beg . ,end) mermaid-inline--changed))
-      (setq mermaid-inline--changed nil)
-      (save-match-data (mermaid-inline--preview-changed beg end))))
   (when-let* ((beg mermaid-inline--revealed)
               ((not (when-let* ((end (car (mermaid-inline--block-at beg))))
                       (<= beg (point) end)))))
     (setq mermaid-inline--revealed nil)
     (mermaid-inline-preview beg (1+ beg)))
+  (when mermaid-inline--changed
+    (pcase-let ((`(,beg . ,end) mermaid-inline--changed))
+      (setq mermaid-inline--changed nil)
+      (save-match-data (mermaid-inline--preview-changed beg end))))
   (when (funcall mermaid-inline-reveal-predicate)
     (dolist (ov (mermaid-inline--overlays (line-beginning-position) (1+ (line-end-position))))
       (when (<= (overlay-start ov) (point) (overlay-end ov))
@@ -309,7 +329,10 @@ That one waits until the cursor leaves it, so that the CLI does not run for each
   "Draw the diagrams of the buffer again, as after a change of theme."
   (interactive)
   (when mermaid-inline-mode
-    (mapc #'mermaid-inline--remove (mermaid-inline--overlays (point-min) (point-max)))
+    (cl-incf mermaid-inline--generation)
+    (save-restriction
+      (widen)
+      (mapc #'mermaid-inline--remove (mermaid-inline--overlays (point-min) (point-max))))
     (mermaid-inline-preview)))
 
 (defun mermaid-inline--refresh-all (&rest _)
@@ -328,12 +351,20 @@ That one waits until the cursor leaves it, so that the CLI does not run for each
         (add-hook 'after-change-functions #'mermaid-inline--after-change nil t)
         (add-hook 'after-save-hook #'mermaid-inline-preview nil t)
         (add-hook 'enable-theme-functions #'mermaid-inline--refresh-all)
+        (add-hook 'disable-theme-functions #'mermaid-inline--refresh-all)
+        (add-hook 'change-major-mode-hook #'mermaid-inline--off nil t)
         (mermaid-inline-preview))
     (remove-hook 'post-command-hook #'mermaid-inline--post-command t)
     (remove-hook 'after-change-functions #'mermaid-inline--after-change t)
     (remove-hook 'after-save-hook #'mermaid-inline-preview t)
+    (remove-hook 'change-major-mode-hook #'mermaid-inline--off t)
     (setq mermaid-inline--revealed nil)
-    (mapc #'mermaid-inline--remove (mermaid-inline--overlays (point-min) (point-max)))))
+    (save-restriction
+      (widen)
+      (mapc #'mermaid-inline--remove (mermaid-inline--overlays (point-min) (point-max))))))
+
+(defun mermaid-inline--off ()
+  (mermaid-inline-mode -1))
 
 (provide 'mermaid-inline)
 

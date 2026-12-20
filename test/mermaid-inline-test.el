@@ -170,4 +170,56 @@
           (should (= (length codes) 1))
           (should (= (mermaid-inline-test--images) 1)))))))
 
+(defmacro mermaid-inline-test--rendering (var &rest body)
+  "Run BODY, pushing the code of each render onto VAR."
+  (declare (indent 1))
+  `(cl-letf (((symbol-function 'mermaid-inline-render)
+              (lambda (code callback) (push code ,var) (funcall callback "/image.png"))))
+     ,@body))
+
+(ert-deftest mermaid-inline-test-edit-away-from-point ()
+  "A block edited while the cursor is elsewhere, as by a revert or a replace, renders its new code."
+  (mermaid-inline-test--with
+    (let (rendered)
+      (mermaid-inline-test--rendering rendered
+        (mermaid-inline-test--command
+         (lambda ()
+           (save-excursion
+             (goto-char (point-min))
+             (search-forward "A --> B")
+             (replace-match "A --> X"))))
+        (should (equal rendered '("graph LR\n  A --> X\n")))
+        (should (= (mermaid-inline-test--images) 2))))))
+
+(ert-deftest mermaid-inline-test-word-in-code ()
+  "A block completed with the word mermaid in its code renders once the cursor leaves it."
+  (mermaid-inline-test--with
+    (let (rendered)
+      (mermaid-inline-test--rendering rendered
+        (mermaid-inline-test--command (lambda () (insert "```mermaid\ngraph LR\n  A[Mermaid CLI] --> B\n``")))
+        (mermaid-inline-test--command (lambda () (insert "`")))
+        (mermaid-inline-test--command (lambda () (insert "\n\nafter\n")))
+        (should (equal rendered '("graph LR\n  A[Mermaid CLI] --> B\n")))
+        (should (= (mermaid-inline-test--images) 3))))))
+
+(ert-deftest mermaid-inline-test-major-mode-change ()
+  "A change of major mode, which turns the mode off, removes the images too."
+  (mermaid-inline-test--with
+    (fundamental-mode)
+    (should (= (mermaid-inline-test--images) 0))))
+
+(ert-deftest mermaid-inline-test-narrowed ()
+  "The mode works on the whole buffer when it is narrowed."
+  (mermaid-inline-test--with
+    (mermaid-inline-test--to-fence 2)
+    (narrow-to-region (point) (point-max))
+    (mermaid-inline-mode -1)
+    (widen)
+    (should (= (mermaid-inline-test--images) 0))
+    (narrow-to-region (point) (point-max))
+    (goto-char (point-max))
+    (mermaid-inline-mode 1)
+    (widen)
+    (should (= (mermaid-inline-test--images) 2))))
+
 ;;; mermaid-inline-test.el ends here
