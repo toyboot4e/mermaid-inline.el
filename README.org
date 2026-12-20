@@ -9,6 +9,8 @@ and terminal frames, and the font that =mermaid-inline-font-family= names.  They
 =mermaid-inline-show-function= and =mermaid-inline-hide-function= can show them in other ways, such as through a
 terminal's graphics protocol.
 
+#+html: <video width="644" src="https://github.com/user-attachments/assets/9b5353c4-85a5-4466-b891-7ce42dd766bb" controls muted></video>
+
 ** Install
 
 #+begin_src emacs-lisp
