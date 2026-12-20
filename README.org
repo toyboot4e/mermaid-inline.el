@@ -1,1 +1,32 @@
 * mermaid-inline.el
+
+Show the =mermaid= blocks of Markdown and Org buffers as images, and the code of the block that the cursor enters, as
+[[https://github.com/io12/org-fragtog][org-fragtog]] does for LaTeX.
+
+It runs the [[https://github.com/mermaid-js/mermaid-cli][Mermaid CLI]] (=mmdc=), which must be on =PATH=, and shows the
+images in a graphical frame.  =mermaid-inline-show-function= and =mermaid-inline-hide-function= can show them in other
+ways, such as through a terminal's graphics protocol.
+
+** Install
+
+#+begin_src emacs-lisp
+(use-package mermaid-inline
+  :vc (:url "https://github.com/toyboot4e/mermaid-inline.el")
+  :hook ((markdown-mode org-mode) . mermaid-inline-mode))
+#+end_src
+
+=:vc= needs Emacs 30; on Emacs 29, run =M-x package-vc-install= with the URL instead.
+
+** Try it
+
+Without touching your configuration:
+
+#+begin_src sh
+emacs -Q --init-directory "$(mktemp -d)" --eval '(progn
+  (package-vc-install "https://github.com/toyboot4e/mermaid-inline.el")
+  (find-file (make-temp-file "demo" nil ".md" "```mermaid\ngraph LR\n  A --> B\n```\n\nafter\n"))
+  (goto-char (point-max))
+  (mermaid-inline-mode))'
+#+end_src
+
+The block shows as a diagram.  Move the cursor onto it to edit its code, and off it to see the new diagram.
